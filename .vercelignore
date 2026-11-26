@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+node_modules
+.next
+.next-e2e
+test-results
+playwright-report
+.agents
+.claude
+skills-lock.json

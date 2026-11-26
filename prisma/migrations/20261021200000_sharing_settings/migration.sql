@@ -1,0 +1,1 @@
+ALTER TABLE "SiteContent" ADD COLUMN "whatsappMessage" TEXT NOT NULL DEFAULT 'Olá, {convidado}! {casal} convidam você para celebrar nosso casamento. Abra seu convite: {link} — Com carinho, Nosso Dia';

@@ -1,0 +1,195 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum GiftCategory {
+  COZINHA
+  ELETRODOMESTICOS
+  QUARTO
+  BANHEIRO
+  DECORACAO
+  OUTROS
+}
+
+enum GiftStatus {
+  PUBLISHED
+  HIDDEN
+  ARCHIVED
+}
+
+enum ReservationStatus {
+  ACTIVE
+  RECEIVED
+  CANCELLED
+}
+
+/// Imagens enviadas pelo painel. Guardadas no próprio Postgres (já normalizadas
+/// em WebP pelo sharp) para funcionar em ambiente serverless sem disco persistente.
+model Media {
+  id        String   @id @default(cuid())
+  data      Bytes
+  mimeType  String
+  width     Int
+  height    Int
+  size      Int
+  createdAt DateTime @default(now())
+
+  gifts   Gift[]
+  gallery GalleryImage[]
+}
+
+model Gift {
+  id                String       @id @default(cuid())
+  name              String
+  description       String       @default("")
+  category          GiftCategory
+  quantityTotal     Int
+  /// Unidades ainda livres. Protegido por CHECK (>= 0 e <= total) na migration.
+  quantityAvailable Int
+  priceCents        Int?
+  status            GiftStatus   @default(PUBLISHED)
+  isDemo            Boolean      @default(false)
+  sortOrder         Int          @default(0)
+  imageId           String?
+  image             Media?       @relation(fields: [imageId], references: [id], onDelete: SetNull)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  reservations Reservation[]
+
+  @@index([status, category])
+}
+
+model Reservation {
+  id           String            @id @default(cuid())
+  giftId       String
+  gift         Gift              @relation(fields: [giftId], references: [id], onDelete: Restrict)
+  guestName    String
+  guestContact String
+  message      String?
+  status       ReservationStatus @default(ACTIVE)
+  /// SHA-256 do token privado de consulta/cancelamento. O token em si nunca é salvo.
+  tokenHash    String            @unique
+  createdAt    DateTime          @default(now())
+  cancelledAt  DateTime?
+  receivedAt   DateTime?
+  guestId      String?
+  guest        Guest? @relation(fields: [guestId], references: [id], onDelete: SetNull)
+
+  @@index([guestId])
+  @@index([giftId, status])
+  @@index([createdAt])
+}
+
+model Rsvp {
+  id             String   @id @default(cuid())
+  name           String
+  contact        String
+  attending      Boolean
+  companions     Int      @default(0)
+  companionNames String?
+  message        String?
+  createdAt      DateTime @default(now())
+  guestId        String?  @unique
+  guest          Guest?   @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+}
+
+model Guest {
+  id            String @id @default(cuid())
+  name          String
+  contact       String
+  maxCompanions Int @default(0)
+  inviteNonce   String?
+  inviteHash    String? @unique
+  revokedAt     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  rsvp          Rsvp?
+  reservations  Reservation[]
+}
+
+/// Conteúdo editável do site (linha única, id = 1).
+model SiteContent {
+  id                 Int       @id @default(1)
+  partnerOneName     String
+  partnerTwoName     String
+  weddingDate        DateTime?
+  heroMessage        String
+  heroImageId        String?
+  storyTitle         String
+  storyText          String
+  storyImageId       String?
+  ceremonyTime       String?
+  ceremonyVenue      String?
+  ceremonyAddress    String?
+  ceremonyMapsUrl    String?
+  receptionTime      String?
+  receptionVenue     String?
+  receptionAddress   String?
+  receptionMapsUrl   String?
+  dressCode          String?
+  extraInfo          String?
+  giftsIntro         String
+  rsvpIntro          String
+  rsvpDeadline       DateTime?
+  footerMessage      String
+  whatsappMessage    String @default("Olá, {convidado}! {casal} convidam você para celebrar nosso casamento. Abra seu convite: {link} — Com carinho, Nosso Dia")
+  updatedAt          DateTime  @updatedAt
+}
+
+model TimelineEvent {
+  id          String   @id @default(cuid())
+  dateLabel   String
+  title       String
+  description String   @default("")
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+}
+
+model GalleryImage {
+  id        String   @id @default(cuid())
+  mediaId   String?
+  media     Media?   @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  /// Caminho estático (ex.: /images/foto.jpg) quando a imagem não veio de upload.
+  staticSrc String?
+  alt       String
+  caption   String?
+  width     Int
+  height    Int
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+model AdminUser {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime       @default(now())
+  sessions     AdminSession[]
+}
+
+model AdminSession {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+/// Janela fixa de rate limit, compartilhada entre instâncias serverless.
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+}
